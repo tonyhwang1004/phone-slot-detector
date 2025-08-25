@@ -3,35 +3,44 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>휴대폰 슬롯 감지 (고급 보정판)</title>
+<title>휴대폰 슬롯 감지 – 드래그 격자 정렬</title>
 <style>
   :root { --gap: 14px; }
   body { font-family: system-ui, -apple-system, "Noto Sans KR", Arial, sans-serif; margin:0; padding:20px; background:#f6f7fb; color:#111; }
   h1 { font-size:20px; margin:0 0 12px; }
   .panel { background:#fff; border:1px solid #e5e7eb; border-radius:12px; padding:16px; margin-bottom:16px; box-shadow:0 2px 10px rgba(0,0,0,.04); }
-  .controls { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:var(--gap); align-items:end; }
+  .controls { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:var(--gap); align-items:end; }
   .field { display:flex; flex-direction:column; gap:6px; }
   label { font-size:12px; color:#374151; }
-  input[type="number"], input[type="range"], input[type="file"], select { padding:8px 10px; border-radius:8px; border:1px solid #d1d5db; background:#fff; font-size:14px; }
+  input, select { padding:8px 10px; border-radius:8px; border:1px solid #d1d5db; background:#fff; font-size:14px; }
   button { padding:10px 12px; border:1px solid #111827; background:#111827; color:#fff; border-radius:10px; font-size:14px; cursor:pointer; }
   button.secondary { background:#fff; color:#111827; }
-  #canvas { border:1px solid #e5e7eb; border-radius:12px; max-width:100%; background:#000; }
-  #result { white-space:pre-wrap; font-size:14px; line-height:1.5; color:#111; }
   .row { display:grid; grid-template-columns:1fr 1fr; gap:var(--gap); }
+  #canvas { border:1px solid #e5e7eb; border-radius:12px; max-width:100%; background:#000; cursor:crosshair; }
+  #result { white-space:pre-wrap; font-size:14px; line-height:1.5; color:#111; }
   .chips { display:flex; flex-wrap:wrap; gap:8px; }
   .chip { padding:6px 10px; border-radius:999px; border:1px solid #d1d5db; background:#fff; font-size:13px; }
-  .badge { display:inline-block; padding:2px 8px; border-radius:999px; background:#eef2ff; color:#3730a3; font-size:12px; border:1px solid #c7d2fe; }
-  @media (max-width:980px){ .controls{grid-template-columns:1fr 1fr;} .row{grid-template-columns:1fr;} }
+  .hint { color:#6b7280; font-size:13px; }
+  @media (max-width:980px){ .controls{grid-template-columns:1fr 1fr}; .row{grid-template-columns:1fr;} }
 </style>
 </head>
 <body>
-<h1>📱 휴대폰 슬롯 감지 (고급 보정판)</h1>
+<h1>📱 휴대폰 슬롯 감지 – 드래그 격자 정렬</h1>
 
 <div class="panel">
   <div class="controls">
     <div class="field">
       <label>이미지 업로드</label>
       <input type="file" id="upload" accept="image/*" />
+    </div>
+
+    <div class="field">
+      <label>캘리브레이션</label>
+      <select id="calMode">
+        <option value="grid" selected>격자 드래그</option>
+        <option value="corner">코너 4점 드래그</option>
+        <option value="off">끄기</option>
+      </select>
     </div>
 
     <div class="field">
@@ -42,8 +51,8 @@
     <div class="field">
       <label>결정 방식</label>
       <select id="mode">
-        <option value="auto">자동(2-클러스터)</option>
-        <option value="pct">퍼센타일 임계값</option>
+        <option value="auto" selected>자동(2-클러스터)</option>
+        <option value="pct">퍼센타일</option>
       </select>
     </div>
 
@@ -53,7 +62,7 @@
     </div>
 
     <div class="field">
-      <label>가중치: 텍스처 / 어두움 / 엣지</label>
+      <label>가중치 텍스처/어두움/엣지</label>
       <input type="text" id="weights" value="0.5,0.3,0.2" />
     </div>
 
@@ -62,20 +71,20 @@
       <button id="saveJson" class="secondary">JSON 저장</button>
     </div>
   </div>
-  <div style="margin-top:10px;color:#6b7280;font-size:13px;" id="status"></div>
-  <div><span class="badge">Tip</span> 셀을 클릭하면 결과를 수동으로 토글(보정)할 수 있습니다.</div>
+  <div id="status" class="hint" style="margin-top:10px;"></div>
+  <div class="hint">🧩 격자 드래그: <b>행/열 선</b> 위나 가까이에서 드래그하면 선이 움직입니다. 코너 모드에서는 <b>초록 점</b> 4개를 드래그하세요. 칸을 클릭하면 결과가 토글됩니다.</div>
 </div>
 
 <div class="row">
   <div class="panel"><canvas id="canvas"></canvas></div>
   <div class="panel">
-    <div id="result">이미지를 올리고 [분석 실행]을 누르세요.</div>
-    <div class="chips" id="chips" style="margin-top:10px;"></div>
+    <div id="result">이미지를 올리고 격자를 맞춘 뒤 [분석 실행]을 누르세요.</div>
+    <div id="chips" class="chips" style="margin-top:10px;"></div>
   </div>
 </div>
 
 <script>
-/* ====== 맞춤 번호 맵(24행 × 5열) ====== */
+/* ===== 번호 맵(24행×5열) ===== */
 const numberMap = [
   [1, 2, 3, 4, 5],
   [6, 7, 8, 9, 10],
@@ -105,13 +114,14 @@ const numberMap = [
 const rows = numberMap.length;
 const cols = Math.max(...numberMap.map(r => r.length));
 
-/* ====== DOM ====== */
+/* ===== DOM ===== */
 const upload = document.getElementById("upload");
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");
+const calMode = document.getElementById("calMode");
 const marginEl = document.getElementById("margin");
 const modeEl = document.getElementById("mode");
-const pctEl = document.getElementById("pct");
+const pct = document.getElementById("pct");
 const pctVal = document.getElementById("pctVal");
 const weightsEl = document.getElementById("weights");
 const runBtn = document.getElementById("runBtn");
@@ -120,113 +130,375 @@ const result = document.getElementById("result");
 const chips = document.getElementById("chips");
 const statusEl = document.getElementById("status");
 
-/* ====== 상태 ====== */
-let currentImage = new Image();
-let boxes = [];                 // [x,y,w,h]
-let scores = [];                // 결합 점수
-let mask = [];                  // 1:폰, 0:빈칸
+/* ===== 상태 ===== */
+let img = new Image();
 let presentNumbers = [];
-let features = [];              // [{tex, dark, edge} ...] (정규화 전)
+let mask = []; // 1/0
+let scores = [];
+let features = [];
 
-/* ====== 이벤트 ====== */
-pctEl.addEventListener("input", ()=> pctVal.textContent = pctEl.value);
+/* === 보정: 코너(사각형) + 행/열 파라미터 === */
+// TL, TR, BR, BL (시계방향)
+let corners = [
+  {x: 80, y: 80},
+  {x: 600, y: 80},
+  {x: 600, y: 980},
+  {x: 80, y: 980}
+];
+// 행/열 위치 파라미터 0..1 (등분 초기화)
+let tRows = Array.from({length: rows+1}, (_,i)=> i/rows);
+let sCols = Array.from({length: cols+1}, (_,i)=> i/cols);
 
-upload.addEventListener("change", (e) => {
-  const f = e.target.files[0];
-  if (!f) return;
-  const url = URL.createObjectURL(f);
-  currentImage = new Image();
-  currentImage.onload = () => {
-    canvas.width = currentImage.width;
-    canvas.height = currentImage.height;
-    ctx.drawImage(currentImage, 0, 0);
-    statusEl.textContent = `이미지 로드 완료 (${currentImage.width}×${currentImage.height})`;
-    buildGrid();
-    canvas.onclick = onCanvasClick;  // 클릭 보정
+let drag = { type: null, idx: -1 }; // 'corner' | 'row' | 'col'
+
+/* ===== 이벤트 ===== */
+pct.addEventListener("input", ()=> pctVal.textContent = pct.value);
+
+upload.addEventListener("change", e => {
+  const f = e.target.files[0]; if (!f) return;
+  img = new Image();
+  img.onload = () => {
+    canvas.width = img.width; canvas.height = img.height;
+    fitDefaultCorners(); // 이미지 크기에 맞게 코너 초기화
+    drawCalibrationOverlay();
+    statusEl.textContent = `이미지 로드: ${img.width}×${img.height} | 선을 드래그해 격자를 맞추세요.`;
   };
-  currentImage.src = url;
+  img.src = URL.createObjectURL(f);
+});
+
+canvas.addEventListener("mousedown", (e)=>{
+  if (calMode.value === "off") return;
+  const {x,y} = canvasXY(e);
+  if (calMode.value === "corner") {
+    const r=12;
+    for (let i=0;i<4;i++){
+      if (dist(corners[i],{x,y})<r){ drag={type:'corner',idx:i}; return; }
+    }
+  } else { // grid mode
+    // 선 근처를 잡기
+    const hit = 8; // px
+    // 행선부터 검사
+    for (let r=0;r<=rows;r++){
+      const [L,R] = hLineAt(tRows[r]);
+      if (ptToSegDist({x,y},L,R) < hit){ drag={type:'row',idx:r}; return; }
+    }
+    // 열선 검사
+    for (let c=0;c<=cols;c++){
+      const [T,B] = vLineAt(sCols[c]);
+      if (ptToSegDist({x,y},T,B) < hit){ drag={type:'col',idx:c}; return; }
+    }
+    // 코너도 허용
+    const r2=10;
+    for (let i=0;i<4;i++){
+      if (dist(corners[i],{x,y})<r2){ drag={type:'corner',idx:i}; return; }
+    }
+  }
+});
+
+canvas.addEventListener("mousemove",(e)=>{
+  if (calMode.value === "off" || drag.type===null) return;
+  const {x,y} = canvasXY(e);
+  if (drag.type==='corner'){
+    corners[drag.idx] = clampToCanvas({x,y});
+  } else if (drag.type==='row'){
+    tRows[drag.idx] = clamp01(paramForRowFromPoint(x,y));
+    tRows.sort((a,b)=>a-b); // 순서 보장
+  } else if (drag.type==='col'){
+    sCols[drag.idx] = clamp01(paramForColFromPoint(x,y));
+    sCols.sort((a,b)=>a-b);
+  }
+  drawCalibrationOverlay();
+});
+
+['mouseup','mouseleave'].forEach(evt=>canvas.addEventListener(evt,()=>{ drag={type:null,idx:-1}; }));
+
+// 칸 클릭 토글
+canvas.addEventListener("click", (e)=>{
+  if (!img.width) return;
+  if (calMode.value!=='off') return; // 보정 중에는 토글 방지
+  if (!mask.length) return;
+  const {x,y} = canvasXY(e);
+  const rc = whichCell(x,y);
+  if (!rc) return;
+  const [r,c] = rc;
+  let idx = linearIndex(r,c);
+  mask[idx] = mask[idx]?0:1;
+  drawResultOverlay();
+  syncPresent();
 });
 
 runBtn.addEventListener("click", analyze);
-saveJsonBtn.addEventListener("click", () => {
-  if (!presentNumbers.length) { alert("먼저 분석을 실행하세요."); return; }
-  const payload = {
-    numbering: "row",
-    rows, cols,
-    present_numbers: presentNumbers
-  };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], {type:"application/json"});
+
+saveJsonBtn.addEventListener("click", ()=>{
+  if (!presentNumbers.length){ alert("먼저 분석을 실행하세요."); return; }
+  const payload = { numbering:"row", rows, cols, present_numbers: presentNumbers };
+  const blob = new Blob([JSON.stringify(payload,null,2)], {type:"application/json"});
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = "result.json";
   a.click();
 });
 
-/* ====== 함수 ====== */
-function buildGrid() {
-  boxes = [];
-  const cellW = canvas.width / cols;
-  const cellH = canvas.height / rows;
+/* ===== 보정/그리드 유틸 ===== */
+function fitDefaultCorners(){
+  const pad = Math.round(Math.min(canvas.width,canvas.height)*0.06);
+  corners = [
+    {x: pad, y: pad},                               // TL
+    {x: canvas.width-pad, y: pad},                  // TR
+    {x: canvas.width-pad, y: canvas.height-pad},    // BR
+    {x: pad, y: canvas.height-pad}                  // BL
+  ];
+  // 등분 초기화
+  for (let i=0;i<=rows;i++) tRows[i] = i/rows;
+  for (let j=0;j<=cols;j++) sCols[j] = j/cols;
+}
+
+function lerp(a,b,t){ return a + (b-a)*t; }
+function lerpPt(p,q,t){ return {x:lerp(p.x,q.x,t), y:lerp(p.y,q.y,t)}; }
+
+function hLineAt(t){
+  const LT=corners[0], LB=corners[3], RT=corners[1], RB=corners[2];
+  const L = lerpPt(LT,LB,t);
+  const R = lerpPt(RT,RB,t);
+  return [L,R];
+}
+function vLineAt(s){
+  const LT=corners[0], RT=corners[1], LB=corners[3], RB=corners[2];
+  const T = lerpPt(LT,RT,s);
+  const B = lerpPt(LB,RB,s);
+  return [T,B];
+}
+
+function makeGrid(){
+  const h = tRows.map(t=>hLineAt(t));
+  const v = sCols.map(s=>vLineAt(s));
+  return {h,v};
+}
+
+function cellQuad(r,c){
+  // r,c는 셀 인덱스 (0<=r<rows, 0<=c<cols)
+  const [L0,R0] = hLineAt(tRows[r]);
+  const [L1,R1] = hLineAt(tRows[r+1]);
+  const s0 = sCols[c], s1 = sCols[c+1];
+  const p00 = lerpPt(L0,R0,s0);
+  const p10 = lerpPt(L0,R0,s1);
+  const p11 = lerpPt(L1,R1,s1);
+  const p01 = lerpPt(L1,R1,s0);
+  return [p00,p10,p11,p01];
+}
+
+function whichCell(x,y){
+  // 빠른 근사: 행/열 파라미터 추정 후 가장 가까운 구간
+  const t = clamp01(paramForRowFromPoint(x,y));
+  const s = clamp01(paramForColFromPoint(x,y));
+  let r = findInterval(tRows, t);
+  let c = findInterval(sCols, s);
+  if (r<0 || c<0 || c>=numberMap[r].length) return null;
+  return [r,c];
+}
+function findInterval(arr, val){
+  for (let i=0;i<arr.length-1;i++){
+    if (val>=arr[i] && val<=arr[i+1]) return i;
+  }
+  return -1;
+}
+
+function bilinearPoint(q,u,v){
+  const [p00,p10,p11,p01] = q;
+  const a = lerpPt(p00,p10,u);
+  const b = lerpPt(p01,p11,u);
+  return lerpPt(a,b,v);
+}
+
+function insetQuad(q, m){
+  if (m<=0) return q;
+  const c = {x:(q[0].x+q[1].x+q[2].x+q[3].x)/4, y:(q[0].y+q[1].y+q[2].y+q[3].y)/4};
+  return q.map(p=>{
+    const vx=p.x-c.x, vy=p.y-c.y, L=Math.hypot(vx,vy)||1;
+    return {x:p.x - m*vx/L, y:p.y - m*vy/L};
+  });
+}
+
+function drawCalibrationOverlay(){
+  if (!img.width) return;
+  ctx.drawImage(img,0,0);
+  const {h,v} = makeGrid();
+  // 격자선
+  ctx.strokeStyle="rgba(0,255,0,.45)"; ctx.lineWidth=1.5;
+  h.forEach(([L,R])=>{ ctx.beginPath(); ctx.moveTo(L.x,L.y); ctx.lineTo(R.x,R.y); ctx.stroke(); });
+  v.forEach(([T,B])=>{ ctx.beginPath(); ctx.moveTo(T.x,T.y); ctx.lineTo(B.x,B.y); ctx.stroke(); });
+  // 코너 핸들
+  ctx.fillStyle="#10b981"; ctx.strokeStyle="#065f46"; ctx.lineWidth=2;
+  corners.forEach(p=>{ ctx.beginPath(); ctx.arc(p.x,p.y,6,0,Math.PI*2); ctx.fill(); ctx.stroke(); });
+}
+
+function drawResultOverlay(){
+  ctx.drawImage(img,0,0);
+  const cellW = 0; // not used; we draw quads
+  const m = parseInt(marginEl.value||"6",10);
+  let idx=0;
   for (let r=0;r<rows;r++){
     for (let c=0;c<numberMap[r].length;c++){
-      const x=c*cellW, y=r*cellH;
-      boxes.push([x,y,cellW,cellH]);
+      const q = insetQuad(cellQuad(r,c), m);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = mask[idx] ? "lime" : "red";
+      ctx.beginPath(); ctx.moveTo(q[0].x,q[0].y);
+      for (let k=1;k<4;k++) ctx.lineTo(q[k].x,q[k].y);
+      ctx.closePath(); ctx.stroke();
+
+      const center = {x:(q[0].x+q[1].x+q[2].x+q[3].x)/4, y:(q[0].y+q[1].y+q[2].y+q[3].y)/4};
+      const no = numberMap[r][c];
+      ctx.font="14px Arial";
+      ctx.fillStyle="white"; ctx.strokeStyle="black"; ctx.lineWidth=3;
+      ctx.strokeText(String(no), center.x-6, center.y-6);
+      ctx.fillText(String(no), center.x-6, center.y-6);
+      idx++;
     }
   }
 }
 
-function analyze() {
-  if (!currentImage.width) { alert("이미지를 업로드하세요."); return; }
-  const margin = parseInt(marginEl.value, 10);
-  const [ws, ok] = parseWeights(weightsEl.value);
-  if (!ok) { alert("가중치는 '0.5,0.3,0.2' 형식으로 적어주세요."); return; }
+/* ===== 분석 ===== */
+function analyze(){
+  if (!img.width){ alert("이미지를 업로드하세요."); return; }
+  // 보정 모드 끄고 결과 오버레이 모드로
+  calMode.value = "off";
 
-  // 원본 다시 그림
-  ctx.drawImage(currentImage, 0, 0);
-
-  // 특징 계산
-  const raw = [];
-  for (let i=0;i<boxes.length;i++){
-    const [x,y,w,h] = boxes[i];
-    const ix = Math.max(0, Math.floor(x + margin));
-    const iy = Math.max(0, Math.floor(y + margin));
-    const iw = Math.max(1, Math.floor(w - 2*margin));
-    const ih = Math.max(1, Math.floor(h - 2*margin));
-    const f = extractFeatures(ix, iy, iw, ih); // {tex, dark, edge}
-    raw.push(f);
+  const margin = parseInt(marginEl.value||"6",10);
+  // 특징 수집
+  features = [];
+  for (let r=0;r<rows;r++){
+    for (let c=0;c<numberMap[r].length;c++){
+      const q = insetQuad(cellQuad(r,c), margin);
+      features.push(extractFeaturesFromQuad(q, 10)); // 10×10 샘플
+    }
   }
-  // 정규화 (각 특성별 0~1)
-  const texMax = Math.max(...raw.map(v=>v.tex)) || 1;
-  const darkMax = Math.max(...raw.map(v=>v.dark)) || 1;
-  const edgeMax = Math.max(...raw.map(v=>v.edge)) || 1;
+  // 정규화
+  const texMax = Math.max(...features.map(f=>f.tex))||1;
+  const darkMax = Math.max(...features.map(f=>f.dark))||1;
+  const edgeMax = Math.max(...features.map(f=>f.edge))||1;
+  const [ws, ok] = parseWeights(weightsEl.value);
+  if (!ok){ alert("가중치는 '0.5,0.3,0.2' 형식으로 작성"); return; }
+  scores = features.map(f => ws[0]*(f.tex/texMax) + ws[1]*(f.dark/darkMax) + ws[2]*(f.edge/edgeMax));
 
-  features = raw.map(v=>({
-    tex: v.tex/texMax,
-    dark: v.dark/darkMax,
-    edge: v.edge/edgeMax
-  }));
-
-  // 점수 계산
-  scores = features.map(v => ws[0]*v.tex + ws[1]*v.dark + ws[2]*v.edge);
-
-  // 임계 결정
+  // 임계값
   let thr;
-  if (modeEl.value === "auto") {
-    thr = kmeans2(scores); // 두 군집 중 낮은/높은 사이 경계
+  if (modeEl.value === "auto"){
+    thr = kmeans2(scores);
   } else {
-    const p = parseInt(pctEl.value, 10); // 상위 p%를 폰으로
+    const p = parseInt(pct.value,10);
     const sorted = [...scores].sort((a,b)=>a-b);
     const idx = Math.floor((100-p)/100 * (sorted.length-1));
     thr = sorted[idx];
   }
+  mask = scores.map(s=> s>=thr ? 1 : 0);
 
-  // 마스크/시각화
-  mask = scores.map(s => s >= thr ? 1 : 0);
-  redraw();
+  drawResultOverlay();
+  syncPresent();
 
-  // 결과 수집
+  statusEl.textContent = `완료: 감지 ${presentNumbers.length}개 / 전체 ${scores.length}칸 (thr=${thr.toFixed(3)}, mode=${modeEl.value})`;
+}
+
+function extractFeaturesFromQuad(q, N=10){
+  // bilinear 샘플링
+  const grays = [];
+  for (let i=1;i<=N;i++){
+    for (let j=1;j<=N;j++){
+      const u = i/(N+1), v = j/(N+1);
+      const p = bilinearPoint(q,u,v);
+      const x = Math.max(0,Math.min(canvas.width-1,Math.floor(p.x)));
+      const y = Math.max(0,Math.min(canvas.height-1,Math.floor(p.y)));
+      const d = ctx.getImageData(x,y,1,1).data;
+      grays.push((d[0]+d[1]+d[2])/3);
+    }
+  }
+  const mean = grays.reduce((a,b)=>a+b,0)/grays.length;
+  const variance = grays.reduce((a,b)=>a+(b-mean)**2,0)/grays.length;
+  // 간이 엣지 = 인접 샘플 차이 평균
+  let edge=0;
+  for (let k=0;k<grays.length-1;k++) edge += Math.abs(grays[k+1]-grays[k]);
+  const dark = grays.filter(g=>g<90).length / grays.length;
+  return { tex: Math.sqrt(variance), dark, edge: edge/(grays.length-1) };
+}
+
+/* ===== 보조 유틸 ===== */
+function kmeans2(arr, iter=8){
+  let c1 = Math.min(...arr), c2 = Math.max(...arr);
+  for (let t=0;t<iter;t++){
+    const g1=[], g2=[];
+    for (const v of arr){ (Math.abs(v-c1) < Math.abs(v-c2) ? g1 : g2).push(v); }
+    if (g1.length) c1 = avg(g1);
+    if (g2.length) c2 = avg(g2);
+  }
+  return (c1+c2)/2;
+}
+function avg(a){ return a.reduce((x,y)=>x+y,0)/a.length; }
+
+function parseWeights(str){
+  try{
+    const w = str.split(",").map(s=>parseFloat(s.trim()));
+    if (w.length!==3 || w.some(isNaN)) return [null,false];
+    const s = w[0]+w[1]+w[2]; return [[w[0]/s, w[1]/s, w[2]/s], true];
+  }catch(e){ return [null,false]; }
+}
+
+function canvasXY(evt){
+  const r = canvas.getBoundingClientRect();
+  return {
+    x: (evt.clientX - r.left) * (canvas.width/r.width),
+    y: (evt.clientY - r.top) * (canvas.height/r.height)
+  };
+}
+function clampToCanvas(p){
+  return { x: Math.max(0,Math.min(canvas.width,p.x)),
+           y: Math.max(0,Math.min(canvas.height,p.y)) };
+}
+function dist(a,b){ return Math.hypot(a.x-b.x, a.y-b.y); }
+function clamp01(v){ return Math.max(0,Math.min(1,v)); }
+
+function ptToSegDist(p, a, b){
+  const vx=b.x-a.x, vy=b.y-a.y;
+  const wx=p.x-a.x, wy=p.y-a.y;
+  const c1 = vx*wx + vy*wy;
+  if (c1<=0) return Math.hypot(p.x-a.x, p.y-a.y);
+  const c2 = vx*vx + vy*vy;
+  if (c2<=c1) return Math.hypot(p.x-b.x, p.y-b.y);
+  const t = c1/c2;
+  const proj = {x:a.x+t*vx, y:a.y+t*vy};
+  return Math.hypot(p.x-proj.x, p.y-proj.y);
+}
+
+/* 파라미터 역추정: 마우스 위치→행/열 파라미터 */
+function paramForRowFromPoint(x,y){
+  // t ∈ [0,1]에서 hLineAt(t) 선분과의 최소거리 t를 샘플링으로 근사
+  let bestT=0, bestD=1e9;
+  for (let k=0;k<=100;k++){
+    const t = k/100;
+    const [L,R] = hLineAt(t);
+    const d = ptToSegDist({x,y},L,R);
+    if (d<bestD){ bestD=d; bestT=t; }
+  }
+  return bestT;
+}
+function paramForColFromPoint(x,y){
+  let bestS=0, bestD=1e9;
+  for (let k=0;k<=100;k++){
+    const s = k/100;
+    const [T,B] = vLineAt(s);
+    const d = ptToSegDist({x,y},T,B);
+    if (d<bestD){ bestD=d; bestS=s; }
+  }
+  return bestS;
+}
+
+function linearIndex(r,c){
+  let idx=0;
+  for (let i=0;i<r;i++) idx += numberMap[i].length;
+  return idx + c;
+}
+
+function syncPresent(){
   presentNumbers = [];
-  let idx = 0;
+  let idx=0;
   for (let r=0;r<rows;r++){
     for (let c=0;c<numberMap[r].length;c++){
       if (mask[idx]===1) presentNumbers.push(numberMap[r][c]);
@@ -235,139 +507,15 @@ function analyze() {
   }
   presentNumbers.sort((a,b)=>a-b);
   renderResult(presentNumbers);
-
-  statusEl.textContent =
-    `완료: 감지 ${presentNumbers.length}개 / 전체 ${boxes.length}칸 `
-    + `(mode=${modeEl.value}, thr=${thr.toFixed(3)}, w=${ws.join("/")})`;
-}
-
-function redraw() {
-  // 그리드 + 박스 색상 + 번호 표시
-  const cellW = canvas.width / cols;
-  const cellH = canvas.height / rows;
-  let idx = 0;
-  for (let r=0;r<rows;r++){
-    for (let c=0;c<numberMap[r].length;c++){
-      const [x,y] = [c*cellW, r*cellH];
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = (mask[idx]===1) ? "lime" : "red";
-      ctx.strokeRect(Math.floor(x), Math.floor(y), Math.floor(cellW), Math.floor(cellH));
-      const no = numberMap[r][c];
-      ctx.font = "14px Arial";
-      ctx.fillStyle = "white";
-      ctx.strokeStyle = "black"; ctx.lineWidth = 3;
-      ctx.strokeText(String(no), Math.floor(x+6), Math.floor(y+18));
-      ctx.fillText(String(no), Math.floor(x+6), Math.floor(y+18));
-      idx++;
-    }
-  }
-}
-
-function extractFeatures(ix, iy, iw, ih) {
-  // 회색, 텍스처(표준편차), 어두운 픽셀 비율, 엣지 밀도(간이)
-  const data = ctx.getImageData(ix, iy, iw, ih).data;
-  const len = data.length/4;
-  let sum=0, sum2=0, dark=0, edge=0;
-
-  // 간이 엣지: 2×2 패치에서 밝기 차이 누적
-  const w = iw, h = ih;
-  const gray = new Float32Array(len);
-  for (let i=0, j=0; i<data.length; i+=4, j++){
-    gray[j] = (data[i]+data[i+1]+data[i+2])/3;
-  }
-  for (let j=0;j<len;j++){
-    const g = gray[j];
-    sum += g; sum2 += g*g;
-    if (g < 90) dark++;                 // 어두운 픽셀(폰/그림자 대응)
-  }
-  const mean = sum/len;
-  const variance = Math.max(0, sum2/len - mean*mean);
-  const tex = Math.sqrt(variance);      // 텍스처(표준편차)
-  // 엣지(간이): 1픽셀 차분
-  for (let y=0;y<h-1;y++){
-    for (let x=0;x<w-1;x++){
-      const i = y*w + x;
-      const dx = Math.abs(gray[i+1]-gray[i]);
-      const dy = Math.abs(gray[i+w]-gray[i]);
-      edge += dx + dy;
-    }
-  }
-  const edgeDen = edge / ((w-1)*(h-1)); // 평균 경계 강도
-  return { tex, dark: dark/len, edge: edgeDen };
-}
-
-function kmeans2(arr, iter=8){
-  // 2-클러스터로 자동 임계값 추정
-  let min=Math.min(...arr), max=Math.max(...arr);
-  let c1=min, c2=max;
-  for (let t=0;t<iter;t++){
-    let g1=[], g2=[];
-    for (const v of arr){
-      (Math.abs(v-c1) < Math.abs(v-c2) ? g1 : g2).push(v);
-    }
-    c1 = g1.length? avg(g1):c1;
-    c2 = g2.length? avg(g2):c2;
-  }
-  // 두 중심 사이 값
-  return (c1+c2)/2;
-}
-function avg(a){ return a.reduce((x,y)=>x+y,0)/a.length; }
-
-function parseWeights(str){
-  try{
-    const ws = str.split(",").map(s=>parseFloat(s.trim()));
-    if (ws.length!==3 || ws.some(isNaN)) return [null,false];
-    const s = ws[0]+ws[1]+ws[2];
-    return [[ws[0]/s, ws[1]/s, ws[2]/s], true];
-  }catch(e){ return [null,false]; }
-}
-
-function onCanvasClick(evt){
-  // 셀 클릭 시 토글
-  const rect = canvas.getBoundingClientRect();
-  const x = (evt.clientX - rect.left) * (canvas.width/rect.width);
-  const y = (evt.clientY - rect.top) * (canvas.height/rect.height);
-  const cellW = canvas.width / cols;
-  const cellH = canvas.height / rows;
-
-  let idx=0;
-  for (let r=0;r<rows;r++){
-    for (let c=0;c<numberMap[r].length;c++){
-      const bx=c*cellW, by=r*cellH;
-      if (x>=bx && x<bx+cellW && y>=by && y<by+cellH){
-        mask[idx] = mask[idx] ? 0 : 1;  // 토글
-        redraw();
-        // 결과 재계산
-        presentNumbers=[];
-        let k=0;
-        for (let rr=0;rr<rows;rr++){
-          for (let cc=0;cc<numberMap[rr].length;cc++){
-            if (mask[k]===1) presentNumbers.push(numberMap[rr][cc]);
-            k++;
-          }
-        }
-        presentNumbers.sort((a,b)=>a-b);
-        renderResult(presentNumbers);
-        return;
-      }
-      idx++;
-    }
-  }
 }
 
 function renderResult(nums){
   if (!nums.length){
     result.textContent = "📌 휴대폰 있는 번호: (없음)";
-    chips.innerHTML = "";
-    return;
+    chips.innerHTML = ""; return;
   }
   result.textContent = "📌 휴대폰 있는 번호 ("+nums.length+"개):\n"+nums.join(", ");
-  chips.innerHTML = "";
-  nums.forEach(n=>{
-    const div = document.createElement("div");
-    div.className = "chip"; div.textContent = n;
-    chips.appendChild(div);
-  });
+  chips.innerHTML = ""; nums.forEach(n=>{ const d=document.createElement("div"); d.className="chip"; d.textContent=n; chips.appendChild(d); });
 }
 </script>
 </body>
